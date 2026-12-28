@@ -1,4 +1,4 @@
-import { contentHash, gitBlobSha, kindOf, localStamp, maxLength, postLength, problems, promisesLink, safeName, slug, statusOf, upcomingSlots, zonedTime, ACTIVE } from "./lib.js";
+import { approvable, contentHash, gitBlobSha, kindOf, localStamp, maxLength, postLength, problems, promisesLink, safeName, slug, statusOf, upcomingSlots, zonedTime, ACTIVE } from "./lib.js";
 import { Conflict, Repo } from "./github.js";
 
 const app = document.getElementById("app");
@@ -153,13 +153,13 @@ async function sync(force) {
   }
 }
 
-async function save(message, changes, guard, done) {
+async function save(message, changes, guards, done) {
   if (busy) return false;
   busy = true;
   render();
   let ok = false;
   try {
-    await repo.commit(message, changes, guard);
+    await repo.commit(message, changes, guards);
     ok = true;
     await load();
     editor = null;
@@ -233,7 +233,8 @@ function postsView() {
           h("button", { type: "button", "aria-pressed": String(platform === key), onclick: () => { platform = key; render(); } }, label))),
         h("select", { "aria-label": "Status", onchange: (e) => { filter = e.target.value; fill(); } },
           FILTERS.map(([key, label]) => h("option", { value: key, selected: key === filter }, key === "all" ? label : `${label} (${count(key)})`))),
-        h("input", { type: "search", "aria-label": "Search posts", placeholder: "Search posts", value: query, oninput: (e) => { query = e.target.value; fill(); } })),
+        h("input", { type: "search", "aria-label": "Search posts", placeholder: "Search posts", value: query, oninput: (e) => { query = e.target.value; fill(); } }),
+        count("approve") > 0 && btn(`Approve all (${count("approve")})`, approveAll, "", { disabled: busy })),
       items),
     h("section", { className: "detail" }, detail()));
   // Keep unsaved text when only the filters change.
@@ -331,7 +332,37 @@ async function write(next, verb, done) {
   const changes = { [`posts/${id}/post.json`]: `${JSON.stringify(clean, null, 2)}\n` };
   for (const name of used) if (files.has(name)) changes[`posts/${id}/${name}`] = files.get(name).bytes;
   for (const name of before) if (!used.has(name)) changes[`posts/${id}/${name}`] = null;
-  if (await save(`${isNew ? "Add" : verb} ${id}`, changes, `posts/${id}/post.json`, done)) current = id;
+  if (await save(`${isNew ? "Add" : verb} ${id}`, changes, [`posts/${id}/post.json`], done)) current = id;
+}
+
+function approveAll() {
+  if (editor?.dirty) { toast("Save or discard your changes first."); return; }
+  const { ready, warned, blocked } = approvable(posts);
+  const many = (n) => `${n} ${n === 1 ? "post" : "posts"}`;
+  const split = (list) => Object.keys(NAMES).map((k) => [list.filter((p) => p.post.platform === k).length, NAMES[k]]).filter(([n]) => n).map(([n, name]) => `${n} for ${name}`).join(" and ");
+  const all = [...ready, ...warned];
+  const approve = async (list) => {
+    dialog.close();
+    const at = new Date().toISOString();
+    const changes = {};
+    // The hash is of the version on this page, so a post edited elsewhere is never approved unseen.
+    for (const { post, hash } of list) changes[`posts/${post.id}/post.json`] = `${JSON.stringify({ ...post, status: "approved", approval: { hash, at } }, null, 2)}\n`;
+    await save(`Approve ${many(list.length)}`, changes, Object.keys(changes), `${many(list.length)} approved`);
+  };
+  const listing = (title, list) => list.length > 0 && h("div", {}, h("h3", {}, title),
+    h("ul", { className: "review" }, list.map(({ post, why }) => h("li", {}, h("button", { type: "button", onclick: () => { dialog.close(); open(post.id); } }, titleOf(post)), h("span", {}, why)))));
+  const dialog = h("dialog", { "aria-labelledby": "all-title", onclose: () => dialog.remove() }, h("div", { className: "stack" },
+    h("h2", { id: "all-title" }, all.length ? `Approve ${many(all.length)}?` : "Nothing can be approved yet"),
+    all.length > 0 && h("p", {}, `${split(all)}. This covers every post that needs approval, whatever filters you've set.`),
+    all.length > 0 && h("p", {}, config.live === true ? "They go out in the next free slots on your schedule." : "Posting is off, so nothing goes out yet. Once it's on, they take the next free slots on your schedule."),
+    listing(`${many(warned.length)} with a warning`, warned),
+    listing(`${many(blocked.length)} left out until fixed`, blocked),
+    h("div", { className: "row" },
+      warned.length > 0 && ready.length > 0 && btn(`Approve ${ready.length} without a warning`, () => approve(ready), "main"),
+      all.length > 0 && btn(`Approve all ${all.length}`, () => approve(all), warned.length && ready.length ? "" : "main"),
+      btn("Cancel", () => dialog.close(), "plain"))));
+  document.body.append(dialog);
+  dialog.showModal();
 }
 
 function timeField(post, touch, locked) {
@@ -499,7 +530,7 @@ function platformSchedule(key) {
         const next = clone(config);
         next.platforms[key].days = rules.days;
         next.platforms[key].times = list;
-        await save(`Change ${NAMES[key]} schedule`, { "config.json": `${JSON.stringify(next, null, 2)}\n` }, "config.json", `${NAMES[key]} schedule saved`);
+        await save(`Change ${NAMES[key]} schedule`, { "config.json": `${JSON.stringify(next, null, 2)}\n` }, ["config.json"], `${NAMES[key]} schedule saved`);
       },
     },
     h("h3", {}, NAMES[key]),

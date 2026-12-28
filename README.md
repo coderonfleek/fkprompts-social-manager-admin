@@ -3,6 +3,9 @@
 The page for reviewing, approving and scheduling posts. It holds no posts and no keys. After you sign
 in with a GitHub token, it reads and writes your private posts repository straight from the browser.
 
+**Approve all** covers every post that needs approval. It shows the count and any warnings first, leaves out
+posts that can't go out as they are, and saves everything in one commit or not at all.
+
 ## Token
 Use a fine-grained token limited to the one private repository, with **Contents: read and write**.
 It's kept in the browser and sent only to `api.github.com`. "Keep me signed in" stores it for every

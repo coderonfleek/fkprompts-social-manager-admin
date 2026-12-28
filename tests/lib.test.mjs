@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { contentHash, gitBlobSha, postLength, problems, promisesLink, safeName, slug, statusOf, upcomingSlots, zonedTime } from "../lib.js";
+import { approvable, contentHash, gitBlobSha, postLength, problems, promisesLink, safeName, slug, statusOf, upcomingSlots, zonedTime } from "../lib.js";
 
 test("approval hash matches the scheduler's", async () => {
   // tests/test_scheduler.py in the private repository checks the same value.
@@ -50,4 +50,16 @@ test("spots a promised link", () => {
   assert.ok(says("I wrote it all up. Link below."));
   assert.ok(says("the link is in the first comment"));
   assert.ok(!says("It copies a view-only link. Code below."));
+});
+
+test("approve all sets aside warnings and broken posts", () => {
+  const now = new Date("2026-12-28T21:00:00Z");
+  const item = (id, key, text, more) => ({ post: { id, platform: "x", parts: [{ text }], ...more }, status: { key } });
+  const found = approvable([
+    item("a", "approve", "Fine"), item("b", "approve", "Link below"), item("c", "approve", "x".repeat(281)),
+    item("d", "approve", "Fine", { note: "Read me again" }), item("e", "waiting", "Fine"), item("f", "retired", "Fine"),
+    item("g", "approve", "Fine", { publish_at: "2026-12-28T20:00:00Z" }),
+  ], now);
+  const ids = (list) => list.map((p) => p.post.id).join("");
+  assert.deepEqual([ids(found.ready), ids(found.warned), ids(found.blocked)], ["a", "bd", "cg"]);
 });

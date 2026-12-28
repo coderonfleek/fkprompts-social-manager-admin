@@ -101,7 +101,9 @@ dt { color: var(--grey); } dd { margin: 0; overflow-wrap: anywhere; }
 .slots .open { color: var(--grey); }
 dialog { border: var(--line); padding: 24px; width: min(480px, calc(100% - 32px)); background: var(--white); color: inherit; }
 dialog::backdrop { background: rgba(20, 20, 20, .6); }
-dialog form { display: grid; gap: 14px; }
+dialog form, dialog .stack { display: grid; gap: 14px; }
+.review { list-style: none; margin: 8px 0 0; padding: 0; max-height: 220px; overflow: auto; display: grid; gap: 8px; font-size: 14px; }
+.review button { display: block; padding: 0; border: 0; background: none; font: inherit; font-weight: 700; text-align: left; text-decoration: underline; color: inherit; cursor: pointer; }
 dialog h2 { font-size: 22px; font-weight: 800; }
 fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 6px; }
 legend { font-weight: 600; font-size: 14px; padding: 0; margin-bottom: 4px; }

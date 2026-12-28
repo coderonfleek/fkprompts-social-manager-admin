@@ -62,6 +62,23 @@ export function problems(post) {
 export const promisesLink = (post) =>
   post.parts.some((p) => /\blink\b[^.\n]*\b(below|repl(y|ies)|comments?|bio)\b/i.test(p.text));
 
+// A reason to read a post again before approving it, or "".
+export const warningFor = (post) => [post.note, promisesLink(post) && "The text points to a link, but links are off for now."].filter(Boolean).join(" ");
+
+// Sorts everything that needs approval: ready to go, worth a second look, and not possible yet.
+export function approvable(posts, now = new Date()) {
+  const out = { ready: [], warned: [], blocked: [] };
+  for (const item of posts) {
+    if (item.status.key !== "approve") continue;
+    const { post } = item;
+    const late = post.publish_at && new Date(post.publish_at) < now;
+    const why = [...problems(post), ...(late ? ["Its chosen time has passed."] : [])].join(" ") || warningFor(post);
+    const group = late || problems(post).length ? "blocked" : why ? "warned" : "ready";
+    out[group].push({ ...item, why });
+  }
+  return out;
+}
+
 // What the person should see for a post, from the post itself and the scheduler's record of it.
 export function statusOf(post, hash, entry, now = new Date()) {
   if (entry?.status === "sent") return { key: "posted", label: "Posted", due: entry.due_at };

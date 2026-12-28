@@ -1,4 +1,5 @@
 // Reads and writes the private repository through GitHub's API. Nothing goes anywhere else.
+import { gitBlobSha } from "./lib.js";
 
 export class GitHubError extends Error {
   constructor(message, status) { super(message); this.status = status; }
@@ -82,22 +83,26 @@ export class Repo {
   }
 
   // changes: {path: string | Uint8Array | null}. One commit, or none at all.
-  // guard: a path that must still be as this page last saw it, so no one's edit is overwritten.
-  async commit(message, changes, guard) {
-    const expected = this.files.get(guard);
-    const tree = [];
+  // guards: paths that must still be as this page last saw them, so no one's edit is overwritten.
+  async commit(message, changes, guards) {
+    const expected = guards.map((path) => [path, this.files.get(path)]);
+    const tree = [], texts = new Map();
     for (const [path, content] of Object.entries(changes)) {
-      let sha = null;
-      if (content !== null) {
-        const bytes = typeof content === "string" ? new TextEncoder().encode(content) : content;
-        sha = (await this.call("/git/blobs", { method: "POST", body: { content: await base64(bytes), encoding: "base64" } })).sha;
+      const entry = { path, mode: "100644", type: "blob" };
+      if (typeof content === "string") { // text travels inside the tree, so many posts still take one request
+        const bytes = new TextEncoder().encode(content);
+        texts.set(path, await gitBlobSha(bytes));
+        this.blobs.set(texts.get(path), Promise.resolve(new Blob([bytes])));
+        tree.push({ ...entry, content });
+      } else {
+        const sha = content && (await this.call("/git/blobs", { method: "POST", body: { content: await base64(content), encoding: "base64" } })).sha;
+        tree.push({ ...entry, sha });
       }
-      tree.push({ path, mode: "100644", type: "blob", sha });
     }
     for (let attempt = 0; attempt < 4; attempt++) {
       const head = await this.latest();
       const now = await this.snapshot(head);
-      if (now.files.get(guard) !== expected) throw new Conflict("This was changed somewhere else.");
+      if (expected.some(([path, sha]) => now.files.get(path) !== sha)) throw new Conflict("This was changed somewhere else.");
       const usable = tree.filter((t) => t.sha !== null || now.files.has(t.path));
       const made = await this.call("/git/trees", { method: "POST", body: { base_tree: now.tree, tree: usable } });
       const commit = await this.call("/git/commits", { method: "POST", body: { message, tree: made.sha, parents: [head] } });
@@ -107,7 +112,11 @@ export class Repo {
         if (error.status === 422 || error.status === 409) continue; // someone else saved first
         throw error;
       }
-      for (const t of usable) t.sha ? now.files.set(t.path, t.sha) : now.files.delete(t.path);
+      for (const t of usable) {
+        const sha = t.sha || texts.get(t.path);
+        if (sha) now.files.set(t.path, sha);
+        else now.files.delete(t.path);
+      }
       this.files = now.files;
       this.head = commit.sha;
       return;
