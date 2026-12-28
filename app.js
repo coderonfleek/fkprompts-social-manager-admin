@@ -1,4 +1,4 @@
-import { contentHash, gitBlobSha, kindOf, localStamp, maxLength, postLength, problems, safeName, slug, statusOf, upcomingSlots, zonedTime, ACTIVE } from "./lib.js";
+import { contentHash, gitBlobSha, kindOf, localStamp, maxLength, postLength, problems, promisesLink, safeName, slug, statusOf, upcomingSlots, zonedTime, ACTIVE } from "./lib.js";
 import { Conflict, Repo } from "./github.js";
 
 const app = document.getElementById("app");
@@ -263,7 +263,8 @@ function detail() {
   const actions = h("div", { className: "row" });
   const update = () => {
     const found = problems(post);
-    issues.replaceChildren(...found.map((p) => h("p", { className: "error" }, p)));
+    issues.replaceChildren(...found.map((p) => h("p", { className: "error" }, p)),
+      ...(promisesLink(post) && !locked ? [h("p", { className: "warn" }, "The text points to a link, but links are off for now. Reword it before you approve.")] : []));
     actions.replaceChildren(...actionButtons(status, found.length > 0));
   };
   const touch = () => { editor.dirty = true; update(); drawPreview(preview, post); };
@@ -281,6 +282,7 @@ function detail() {
           h("h3", {}, status.key === "posted" ? "Posted" : "Approve and schedule"),
           h("p", {}, explain(status)),
           status.key !== "posted" && status.key !== "retired" && timeField(post, touch, locked),
+          post.note && status.key !== "posted" && h("p", { className: "warn" }, post.note),
           issues, actions),
         h("div", { className: "panel" }, h("h3", {}, "Text and media"), partsEditor(post, touch, locked)),
         h("div", { className: "panel" }, h("h3", {}, "Where it came from"), source(post))),
@@ -433,8 +435,9 @@ function drawPreview(box, post) {
 
 function source(post) {
   const s = post.source;
-  if (!s) return h("p", { className: "hint" }, post.origin === "manual" ? "You wrote this one here." : "No session was recorded for this post.");
-  const rows = [["Session", s.session_title], ["Session id", s.session_id], ["Automation", s.automation], ["Type", post.type]].filter(([, v]) => v);
+  if (!s && !post.reply) return h("p", { className: "hint" }, post.origin === "manual" ? "You wrote this one here." : "No session was recorded for this post.");
+  const rows = [["Session", s?.session_title || (s && "Not recorded")], ["Session id", s?.session_id], ["Automation", s?.automation],
+    ["Type", post.type?.replaceAll("-", " ")], ["Link reply", post.reply && `${post.reply}\n(saved, not sent)`]].filter(([, v]) => v);
   return h("dl", {}, rows.map(([k, v]) => [h("dt", {}, k), h("dd", {}, String(v))]).flat());
 }
 

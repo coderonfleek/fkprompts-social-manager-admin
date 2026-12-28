@@ -58,6 +58,10 @@ export function problems(post) {
   return found;
 }
 
+// Text that promises a link. Posts go out without links for now, so the promise would be empty.
+export const promisesLink = (post) =>
+  post.parts.some((p) => /\blink\b[^.\n]*\b(below|repl(y|ies)|comments?|bio)\b/i.test(p.text));
+
 // What the person should see for a post, from the post itself and the scheduler's record of it.
 export function statusOf(post, hash, entry, now = new Date()) {
   if (entry?.status === "sent") return { key: "posted", label: "Posted", due: entry.due_at };

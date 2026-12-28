@@ -120,3 +120,5 @@ legend { font-weight: 600; font-size: 14px; padding: 0; margin-bottom: 4px; }
 }
 @media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
 .part-list { display: grid; gap: 14px; }
+.warn { background: var(--butter); padding: 8px 10px; font-size: 14px; }
+dd { white-space: pre-wrap; }

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { contentHash, gitBlobSha, postLength, problems, safeName, slug, statusOf, upcomingSlots, zonedTime } from "../lib.js";
+import { contentHash, gitBlobSha, postLength, problems, promisesLink, safeName, slug, statusOf, upcomingSlots, zonedTime } from "../lib.js";
 
 test("approval hash matches the scheduler's", async () => {
   // tests/test_scheduler.py in the private repository checks the same value.
@@ -43,4 +43,11 @@ test("problems and file names", () => {
   assert.equal(problems({ platform: "linkedin", parts: [{ text: "a", media: [{ kind: "document" }, { kind: "image" }] }] }).length, 2);
   assert.equal(slug("My Post: 3 tips & tricks!"), "my-post-3-tips-tricks");
   assert.equal(safeName("Screen Shot 1.PNG"), "screen-shot-1.png");
+});
+
+test("spots a promised link", () => {
+  const says = (text) => promisesLink({ parts: [{ text }] });
+  assert.ok(says("I wrote it all up. Link below."));
+  assert.ok(says("the link is in the first comment"));
+  assert.ok(!says("It copies a view-only link. Code below."));
 });
