@@ -1,0 +1,46 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { contentHash, gitBlobSha, postLength, problems, safeName, slug, statusOf, upcomingSlots, zonedTime } from "../lib.js";
+
+test("approval hash matches the scheduler's", async () => {
+  // tests/test_scheduler.py in the private repository checks the same value.
+  const post = { platform: "linkedin", parts: [{ text: 'Café "q" 🚀\n\u2028\t/é', media: [{ file: "a.pdf", kind: "document", title: "Déck" }] }] };
+  const sha = await gitBlobSha(new TextEncoder().encode("media"));
+  assert.equal(await contentHash(post, { "a.pdf": sha }), "e23098fca558e8968ed3f8d2b73064a7e7adb9373fcceac9b6fefe0a1d1c290e");
+});
+
+test("X length counts links as 23 and emoji as 2", () => {
+  assert.equal(postLength("x", "hello"), 5);
+  assert.equal(postLength("x", "a https://example.com/a/very/long/path/that/goes/on"), 25);
+  assert.equal(postLength("x", "👨‍👩‍👧 日"), 5);
+  assert.equal(postLength("linkedin", "🚀a"), 2);
+});
+
+test("time zones and slots", () => {
+  assert.equal(zonedTime("2026-12-29", "09:00", "Africa/Lagos").toISOString(), "2026-12-29T08:00:00.000Z");
+  assert.equal(zonedTime("2026-07-01", "09:00", "America/New_York").toISOString(), "2026-07-01T13:00:00.000Z");
+  const slots = upcomingSlots({ days: ["tue", "thu"], times: ["09:00"] }, "Africa/Lagos", new Date("2026-12-28T21:00:00Z"), 7);
+  assert.deepEqual(slots.map((s) => s.toISOString()), ["2026-12-29T08:00:00.000Z", "2026-12-31T08:00:00.000Z"]);
+});
+
+test("status follows the approval and the scheduler", () => {
+  const now = new Date("2026-12-28T21:00:00Z");
+  const post = { status: "approved", approval: { hash: "h", at: "2026-12-28T20:00:00Z" } };
+  const key = (p, hash, entry) => statusOf(p, hash, entry, now).key;
+  assert.equal(key(post, "h"), "waiting");
+  assert.equal(key(post, "changed"), "approve");
+  assert.equal(key(post, "h", { status: "queued", hash: "h" }), "scheduled");
+  assert.equal(statusOf(post, "changed", { status: "queued", hash: "h" }, now).pulling, true);
+  assert.equal(key(post, "h", { status: "failed", noted_at: "2026-12-28T20:30:00Z" }), "attention");
+  assert.equal(key(post, "h", { status: "failed", noted_at: "2026-12-28T19:30:00Z" }), "waiting");
+  assert.equal(key({ ...post, publish_at: "2026-12-28T10:00:00Z" }, "h"), "attention");
+  assert.equal(key({ status: "draft" }, "h", { status: "sent" }), "posted");
+});
+
+test("problems and file names", () => {
+  assert.deepEqual(problems({ platform: "x", parts: [{ text: "ok" }] }), []);
+  assert.equal(problems({ platform: "x", parts: [{ text: "a".repeat(281) }, { text: "" }] }).length, 2);
+  assert.equal(problems({ platform: "linkedin", parts: [{ text: "a", media: [{ kind: "document" }, { kind: "image" }] }] }).length, 2);
+  assert.equal(slug("My Post: 3 tips & tricks!"), "my-post-3-tips-tricks");
+  assert.equal(safeName("Screen Shot 1.PNG"), "screen-shot-1.png");
+});
