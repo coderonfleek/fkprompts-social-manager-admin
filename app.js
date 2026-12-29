@@ -177,6 +177,13 @@ async function save(message, changes, guards, done) {
 
 // ---------- layout
 
+// Why newly approved posts would not go out, or "" when they would.
+function hold() {
+  if (config.live !== true) return "Posting is off. You can approve and schedule posts, but nothing goes to Buffer yet.";
+  if (config.only_posts) return `Posting is on only for ${config.only_posts.length} posts you chose. Other posts you approve will wait.`;
+  return "";
+}
+
 function render() {
   const scroll = Object.fromEntries(["list", "detail", "page"].map((c) => [c, app.querySelector(`.${c}`)?.scrollTop || 0]));
   const choose = (next) => () => { if (leave()) { tab = next; render(); } };
@@ -190,7 +197,7 @@ function render() {
       btn("Refresh", () => (editor?.dirty ? toast("Save or discard your changes first.") : sync(true)), "", { disabled: busy }),
       btn("Sign out", () => leave() && signOut(), "plain")),
     h("div", { className: "view" },
-      h("div", { className: "notice", hidden: config.live === true }, "Posting is off. You can approve and schedule posts, but nothing goes to Buffer yet."),
+      h("div", { className: "notice", hidden: !hold() }, hold()),
       tab === "posts" ? postsView() : scheduleView()));
   for (const [name, top] of Object.entries(scroll)) { const node = app.querySelector(`.${name}`); if (node) node.scrollTop = top; }
 }
@@ -354,7 +361,7 @@ function approveAll() {
   const dialog = h("dialog", { "aria-labelledby": "all-title", onclose: () => dialog.remove() }, h("div", { className: "stack" },
     h("h2", { id: "all-title" }, all.length ? `Approve ${many(all.length)}?` : "Nothing can be approved yet"),
     all.length > 0 && h("p", {}, `${split(all)}. This covers every post that needs approval, whatever filters you've set.`),
-    all.length > 0 && h("p", {}, config.live === true ? "They go out in the next free slots on your schedule." : "Posting is off, so nothing goes out yet. Once it's on, they take the next free slots on your schedule."),
+    all.length > 0 && h("p", {}, hold() ? "They won't go out yet. Once posting is on for every post, they take the next free slots on your schedule." : "They go out in the next free slots on your schedule."),
     listing(`${many(warned.length)} with a warning`, warned),
     listing(`${many(blocked.length)} left out until fixed`, blocked),
     h("div", { className: "row" },
