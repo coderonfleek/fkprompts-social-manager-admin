@@ -63,3 +63,19 @@ test("approve all sets aside warnings and broken posts", () => {
   const ids = (list) => list.map((p) => p.post.id).join("");
   assert.deepEqual([ids(found.ready), ids(found.warned), ids(found.blocked)], ["a", "bd", "cg"]);
 });
+
+test("generated posts go out unless rejected or doubtful", () => {
+  const now = new Date("2026-12-28T21:00:00Z");
+  const post = { platform: "x", origin: "generated", status: "draft", parts: [{ text: "Fine" }] };
+  const see = (more, entry, auto = true) => { const s = statusOf({ ...post, ...more }, "h", entry, now, auto); return `${s.key} ${s.label}${s.pulling ? " pulling" : ""}`; };
+  const queued = { status: "queued", hash: "h" };
+  assert.equal(see({}), "waiting Ready");
+  assert.equal(see({}, undefined, false), "approve Needs approval");
+  assert.equal(see({ origin: "manual" }), "approve Needs approval");
+  assert.equal(see({ note: "Check" }), "approve Needs approval");
+  assert.equal(see({ parts: [{ text: "Link below" }] }), "approve Needs approval");
+  assert.equal(see({}, queued), "scheduled Scheduled");
+  assert.equal(see({}, { status: "queued", hash: "old" }), "waiting Updating pulling");
+  assert.equal(see({ status: "retired" }, queued), "retired Rejected pulling");
+  assert.equal(see({}, { status: "failed", note: "no" }), "attention Needs attention");
+});

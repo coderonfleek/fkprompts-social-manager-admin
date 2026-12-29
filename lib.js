@@ -79,22 +79,28 @@ export function approvable(posts, now = new Date()) {
   return out;
 }
 
+// Why a generated post must not go out by itself, or "". Mirrors hold_reason() in scheduler/store.py.
+export const holdReason = (post) => problems(post)[0] || warningFor(post);
+// Generated posts go out unless rejected. Posts written by hand always wait for approval.
+export const isAuto = (post, auto) => auto === true && post.origin === "generated" && !holdReason(post);
+
 // What the person should see for a post, from the post itself and the scheduler's record of it.
-export function statusOf(post, hash, entry, now = new Date()) {
+export function statusOf(post, hash, entry, now = new Date(), auto = false) {
   if (entry?.status === "sent") return { key: "posted", label: "Posted", due: entry.due_at };
-  if (post.status === "retired") return { key: "retired", label: "Retired" };
-  const approved = post.status === "approved" && post.approval?.hash === hash;
   const queued = entry && ACTIVE.has(entry.status);
-  if (queued && (!approved || entry.hash !== hash))
-    return { key: "approve", label: "Needs approval", due: entry.due_at, pulling: true };
+  if (post.status === "retired") return { key: "retired", label: "Rejected", due: queued ? entry.due_at : undefined, pulling: queued };
+  const approved = post.status === "approved" && post.approval?.hash === hash;
+  const cleared = approved || (post.status === "draft" && isAuto(post, auto));
+  if (queued && !cleared) return { key: "approve", label: "Needs approval", due: entry.due_at, pulling: true };
+  if (queued && entry.hash !== hash) return { key: "waiting", label: "Updating", due: entry.due_at, pulling: true };
   if (queued) return { key: "scheduled", label: "Scheduled", due: entry.due_at };
-  if (!approved) return { key: "approve", label: "Needs approval", changed: post.status === "approved" };
+  if (!cleared) return { key: "approve", label: "Needs approval", changed: post.status === "approved" };
   if (entry && ["failed", "unclear", "missing"].includes(entry.status)
-      && !(new Date(post.approval.at) > new Date(entry.noted_at)))
+      && !(approved && new Date(post.approval.at) > new Date(entry.noted_at)))
     return { key: "attention", label: "Needs attention", note: entry.note };
   if (post.publish_at && new Date(post.publish_at) < now)
     return { key: "attention", label: "Needs attention", note: "Its chosen time has passed. Pick a new one." };
-  return { key: "waiting", label: "Approved", due: post.publish_at || null };
+  return { key: "waiting", label: approved ? "Approved" : "Ready", due: post.publish_at || null };
 }
 
 // A wall-clock time in a named zone -> Date.

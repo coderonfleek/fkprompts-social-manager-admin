@@ -1,11 +1,11 @@
-import { approvable, contentHash, gitBlobSha, kindOf, localStamp, maxLength, postLength, problems, promisesLink, safeName, slug, statusOf, upcomingSlots, zonedTime, ACTIVE } from "./lib.js";
+import { approvable, contentHash, gitBlobSha, isAuto, kindOf, localStamp, maxLength, postLength, problems, promisesLink, safeName, slug, statusOf, upcomingSlots, zonedTime, ACTIVE } from "./lib.js";
 import { Conflict, Repo } from "./github.js";
 
 const app = document.getElementById("app");
 const NAMES = { x: "X", linkedin: "LinkedIn" };
 const DAYS = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun" };
-const FILTERS = [["all", "All posts"], ["approve", "Needs approval"], ["waiting", "Approved"], ["scheduled", "Scheduled"],
-  ["posted", "Posted"], ["attention", "Needs attention"], ["retired", "Retired"]];
+const FILTERS = [["all", "All posts"], ["approve", "Needs approval"], ["waiting", "Ready"], ["scheduled", "Scheduled"],
+  ["posted", "Posted"], ["attention", "Needs attention"], ["retired", "Rejected"]];
 const MAX_FILE = 35 * 1024 * 1024;
 const STORE = "social-manager";
 
@@ -130,7 +130,7 @@ async function load() {
   entries = state.entries;
   checkedAt = state.checked_at;
   broken = loaded.filter((l) => !l.post).map((l) => l.id);
-  posts = loaded.filter((l) => l.post).map(({ post, hash }) => ({ post, hash, status: statusOf(post, hash, entries[post.id]) }));
+  posts = loaded.filter((l) => l.post).map(({ post, hash }) => ({ post, hash, status: statusOf(post, hash, entries[post.id], new Date(), config.auto_post) }));
   const rank = { attention: 0, approve: 1, scheduled: 2, waiting: 3, posted: 4, retired: 5 };
   posts.sort((a, b) => rank[a.status.key] - rank[b.status.key]
     || (a.status.key === "posted" ? -1 : 1) * String(a.status.due || "").localeCompare(String(b.status.due || ""))
@@ -179,7 +179,7 @@ async function save(message, changes, guards, done) {
 
 // Why newly approved posts would not go out, or "" when they would.
 function hold() {
-  if (config.live !== true) return "Posting is off. You can approve and schedule posts, but nothing goes to Buffer yet.";
+  if (config.live !== true) return "Posting is off. You can review and schedule posts, but nothing goes to Buffer yet.";
   if (config.only_posts) return `Posting is on only for ${config.only_posts.length} posts you chose. Other posts you approve will wait.`;
   return "";
 }
@@ -298,30 +298,34 @@ function detail() {
 }
 
 function explain(status) {
-  if (status.pulling) return `You changed this after it was queued for ${when(status.due)}. The scheduler takes it out of Buffer at its next run, up to two hours from now. If it's due sooner, remove it in Buffer yourself.`;
+  if (status.pulling) return `${status.key === "retired" ? "Rejected" : "Changed"} after it was queued for ${when(status.due)}. ${status.key === "waiting" ? "The new version replaces it in Buffer" : "It comes out of Buffer"} in a few minutes. If it's due sooner than that, remove it in Buffer yourself.`;
   if (status.changed) return "This changed after you approved it, so it needs your approval again.";
   return {
     approve: "This won't go out until you approve it.",
-    waiting: status.due ? `Approved for ${when(status.due)}. It goes to Buffer within two weeks of that time.` : "Approved. It takes the next free slot when the scheduler runs.",
-    scheduled: `In Buffer, going out ${when(status.due || Date.now())}. Editing it cancels the approval.`,
+    waiting: status.due ? `Set for ${when(status.due)}. It goes to Buffer within two weeks of that time.` : "This goes out when its turn comes, unless you reject it.",
+    scheduled: `In Buffer, going out ${when(status.due || Date.now())}. To stop it, reject it.`,
     posted: `This went out ${when(status.due || Date.now())}, so it can't be changed here.`,
-    attention: `${status.note || "Something went wrong."} Approve it again to retry.`,
-    retired: "Retired posts are kept but never go out.",
+    attention: `${status.note || "Something went wrong."} Approve it to try again.`,
+    retired: "Rejected posts are kept but never go out.",
   }[status.key];
 }
 
 function actionButtons(status, invalid) {
   const { dirty, isNew } = editor;
   const list = [];
-  if (status.key === "retired") return [btn("Restore as draft", () => write("draft", "Restore", "Restored as a draft"), "", { disabled: busy })];
+  if (status.key === "retired") return [btn("Restore", () => write("draft", "Restore", "Restored"), "", { disabled: busy })];
   if (status.key === "posted") return [];
+  const reject = btn("Reject", () => write("retired", "Reject", "Rejected"), "main", { disabled: busy });
+  if (isAuto(editor.post, config.auto_post) && status.key !== "attention")
+    return dirty ? [btn("Save", () => write("draft", "Edit", "Saved"), "main", { disabled: busy }),
+      btn("Discard changes", () => { editor = null; render(); }, "plain", { disabled: busy })] : [reject];
   const approvedNow = ["waiting", "scheduled"].includes(status.key) && !dirty;
   if (!approvedNow) list.push(btn(dirty ? "Save and approve" : "Approve", () => write("approved", "Approve", "Approved"), "main", { disabled: busy || invalid }));
   if (dirty) list.push(btn("Save as draft", () => write("draft", "Edit", "Saved as a draft"), "", { disabled: busy }),
     btn("Discard changes", () => { editor = null; if (isNew) current = null; render(); }, "plain", { disabled: busy }));
   else {
     if (approvedNow) list.push(btn("Remove approval", () => write("draft", "Unapprove", "Approval removed"), "", { disabled: busy }));
-    list.push(btn("Retire", () => write("retired", "Retire", "Retired"), "plain", { disabled: busy }));
+    list.push(btn("Reject", () => write("retired", "Reject", "Rejected"), "plain", { disabled: busy }));
   }
   return list;
 }
@@ -546,8 +550,8 @@ function platformSchedule(key) {
     h("label", { className: "field" }, "Times", times),
     h("p", { className: "hint" }, "Changes apply to new posts. Posts already in Buffer keep their time."),
     error, h("div", {}, h("button", { className: "btn", type: "submit", disabled: busy }, `Save ${NAMES[key]} schedule`))),
-    waiting.length > 0 && h("div", { className: "panel" }, h("h3", {}, `${waiting.length} approved, waiting for a slot`),
-      h("ul", { className: "slots" }, waiting.map((p) => h("li", {}, h("span", {}, p.post.publish_at ? when(p.post.publish_at) : "Next free slot"), link(p))))),
+    waiting.length > 0 && h("div", { className: "panel" }, h("h3", {}, `${waiting.length} waiting for a slot`),
+      h("ul", { className: "slots" }, waiting.map((p) => h("li", {}, h("span", {}, p.post.publish_at ? when(p.post.publish_at) : "Next turn"), link(p))))),
     h("div", { className: "panel" }, h("h3", {}, "Coming up"),
       h("ul", { className: "slots" }, [...at].sort((a, b) => a[0] - b[0]).map(([time, list]) => h("li", {},
         h("time", { dateTime: new Date(time).toISOString() }, when(time)),
