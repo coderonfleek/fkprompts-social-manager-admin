@@ -315,7 +315,7 @@ function actionButtons(status, invalid) {
   const list = [];
   if (status.key === "retired") return [btn("Restore", () => write("draft", "Restore", "Restored"), "", { disabled: busy })];
   if (status.key === "posted") return [];
-  const reject = btn("Reject", () => write("retired", "Reject", "Rejected"), "main", { disabled: busy });
+  const reject = btn("Reject", () => write("retired", "Reject", "Rejected"), "danger", { disabled: busy });
   if (isAuto(editor.post, config.auto_post) && status.key !== "attention")
     return dirty ? [btn("Save", () => write("draft", "Edit", "Saved"), "main", { disabled: busy }),
       btn("Discard changes", () => { editor = null; render(); }, "plain", { disabled: busy })] : [reject];
@@ -325,7 +325,7 @@ function actionButtons(status, invalid) {
     btn("Discard changes", () => { editor = null; if (isNew) current = null; render(); }, "plain", { disabled: busy }));
   else {
     if (approvedNow) list.push(btn("Remove approval", () => write("draft", "Unapprove", "Approval removed"), "", { disabled: busy }));
-    list.push(btn("Reject", () => write("retired", "Reject", "Rejected"), "plain", { disabled: busy }));
+    list.push(btn("Reject", () => write("retired", "Reject", "Rejected"), "danger", { disabled: busy }));
   }
   return list;
 }
