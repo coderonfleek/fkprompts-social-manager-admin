@@ -1,15 +1,15 @@
-import { approvable, contentHash, gitBlobSha, isAuto, kindOf, localStamp, maxLength, postLength, problems, promisesLink, safeName, slug, statusOf, upcomingSlots, zonedTime, ACTIVE } from "./lib.js";
+import { approvable, contentHash, createdDay, gitBlobSha, goingOut, isAuto, kindOf, localStamp, maxLength, postLength, problems, promisesLink, safeName, slug, statusOf, upcomingSlots, weekStart, zonedTime, ACTIVE } from "./lib.js";
 import { Conflict, Repo } from "./github.js";
 
 const app = document.getElementById("app");
 const NAMES = { x: "X", linkedin: "LinkedIn" };
 const DAYS = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun" };
-const FILTERS = [["all", "All posts"], ["approve", "Needs approval"], ["waiting", "Ready"], ["scheduled", "Scheduled"],
+const FILTERS = [["all", "All posts"], ["week", "Going out this week"], ["approve", "Needs approval"], ["waiting", "Ready"], ["scheduled", "Scheduled"],
   ["posted", "Posted"], ["attention", "Needs attention"], ["retired", "Rejected"]];
 const MAX_FILE = 35 * 1024 * 1024;
 const STORE = "social-manager";
 
-let repo, config, posts = [], entries = {}, checkedAt = null, broken = [];
+let repo, config, posts = [], entries = {}, expected = {}, checkedAt = null, broken = [];
 let tab = "posts", platform = "all", filter = "all", query = "", current = null, editor = null, busy = false;
 
 // ---------- small helpers
@@ -128,6 +128,7 @@ async function load() {
   ]);
   config = nextConfig;
   entries = state.entries;
+  expected = state.expected || {};
   checkedAt = state.checked_at;
   broken = loaded.filter((l) => !l.post).map((l) => l.id);
   posts = loaded.filter((l) => l.post).map(({ post, hash }) => ({ post, hash, status: statusOf(post, hash, entries[post.id], new Date(), config.auto_post) }));
@@ -216,23 +217,43 @@ function open(id) {
 
 function visible() {
   const q = query.toLowerCase();
-  return posts.filter(({ post, status }) => (platform === "all" || post.platform === platform)
-    && (filter === "all" ? status.key !== "retired" : status.key === filter)
+  return (filter === "week" ? goingOut(posts, expected) : posts).filter(({ post, status }) => (platform === "all" || post.platform === platform)
+    && (filter === "week" || (filter === "all" ? status.key !== "retired" : status.key === filter))
     && (!q || `${titleOf(post)} ${post.parts.map((p) => p.text).join(" ")} ${post.source?.session_title || ""}`.toLowerCase().includes(q)));
+}
+
+const dayName = (day, options) => new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", ...options }).format(new Date(`${day}T00:00:00Z`));
+
+// [[heading, posts]]: by the day they go out, or by the week they were created, newest week first.
+function groups(shown) {
+  const by = new Map();
+  for (const p of shown) {
+    const made = createdDay(p.post, config.timezone);
+    const key = filter === "week" ? localStamp(new Date(p.at), config.timezone).slice(0, 10) : made && weekStart(made);
+    by.set(key, [...(by.get(key) || []), p]);
+  }
+  if (filter === "week") return [...by].map(([day, list]) => [dayName(day, { weekday: "long", day: "numeric", month: "long" }), list]);
+  const today = weekStart(localStamp(new Date(), config.timezone).slice(0, 10));
+  const year = { day: "numeric", month: "short", year: "numeric" };
+  return [...by].sort((a, b) => b[0].localeCompare(a[0])).map(([week, list]) => [
+    !week ? "Creation date not recorded" : week === today ? "Created this week" : `Created in the week of ${dayName(week, year)}`, list]);
 }
 
 function postsView() {
   const items = h("div");
   const fill = () => {
     const shown = visible();
-    items.replaceChildren(...shown.map((p) => h("button", { type: "button", className: "item", "aria-current": String(p.post.id === current), onclick: () => open(p.post.id) },
+    const row = (p) => h("button", { type: "button", className: "item", "aria-current": String(p.post.id === current), onclick: () => open(p.post.id) },
       h("b", {}, titleOf(p.post)),
       h("div", { className: "meta" }, pill(p.post.platform, NAMES[p.post.platform]), pill(p.status.key, p.status.label),
-        p.status.due && !p.status.pulling && h("span", {}, when(p.status.due)), p.post.parts.length > 1 && h("span", {}, `Thread of ${p.post.parts.length}`)))));
+        p.status.due && !p.status.pulling ? h("span", {}, when(p.status.due)) : p.at && h("span", {}, `Expected ${when(p.at)}`),
+        p.post.parts.length > 1 && h("span", {}, `Thread of ${p.post.parts.length}`)));
+    items.replaceChildren(...(filter === "week" && shown.length ? [h("p", { className: "hint range" }, "The next 7 days. Expected times can still change until a post is in Buffer.")] : []),
+      ...groups(shown).map(([title, list]) => h("section", {}, h("h2", { className: "group" }, title, h("span", {}, String(list.length))), list.map(row))));
     if (!shown.length) items.append(h("p", { className: "empty" }, posts.length ? "No posts match these filters." : "No posts yet. Write one, or wait for the next generated batch."));
     if (broken.length) items.append(h("p", { className: "empty error" }, `Couldn't read: ${broken.join(", ")}`));
   };
-  const count = (key) => posts.filter((p) => p.status.key === key).length;
+  const count = (key) => (key === "week" ? goingOut(posts, expected) : posts.filter((p) => p.status.key === key)).length;
   const view = h("div", { className: `posts ${current ? "reading" : ""}` },
     h("nav", { className: "list", "aria-label": "Posts" },
       h("div", { className: "filters" },
@@ -479,6 +500,7 @@ function source(post) {
   const s = post.source;
   if (!s && !post.reply) return h("p", { className: "hint" }, post.origin === "manual" ? "You wrote this one here." : "No session was recorded for this post.");
   const rows = [["Session", s?.session_title || (s && "Not recorded")], ["Session id", s?.session_id], ["Automation", s?.automation],
+    ["About", s?.about], ["Based on", s?.evidence && `“${s.evidence}”`],
     ["Type", post.type?.replaceAll("-", " ")], ["Link reply", post.reply && `${post.reply}\n(saved, not sent)`]].filter(([, v]) => v);
   return h("dl", {}, rows.map(([k, v]) => [h("dt", {}, k), h("dd", {}, String(v))]).flat());
 }

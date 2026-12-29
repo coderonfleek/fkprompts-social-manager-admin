@@ -134,6 +134,26 @@ export function upcomingSlots(rules, zone, now, days) {
   return out;
 }
 
+// Monday of the week a day falls in, both as "2026-12-28".
+export function weekStart(day) {
+  const date = new Date(`${day}T00:00:00Z`);
+  return new Date(date - ((date.getUTCDay() + 6) % 7) * 86400000).toISOString().slice(0, 10);
+}
+// The local day a post was created, or "" when it isn't recorded.
+export function createdDay(post, zone) {
+  const made = String(post.created || "");
+  if (/^\d{4}-\d\d-\d\d$/.test(made)) return made;
+  return Number.isNaN(Date.parse(made)) ? "" : localStamp(new Date(made), zone).slice(0, 10);
+}
+// Posts going out in the next 7 days, soonest first. expected: {post id: time} for posts not in Buffer yet.
+export function goingOut(posts, expected, now = new Date()) {
+  const end = new Date(now.getTime() + 7 * 86400000);
+  return posts.filter((p) => ["scheduled", "waiting"].includes(p.status.key))
+    .map((p) => ({ ...p, at: p.status.due || expected[p.post.id] }))
+    .filter((p) => p.at && new Date(p.at) >= now && new Date(p.at) < end)
+    .sort((a, b) => new Date(a.at) - new Date(b.at));
+}
+
 export function slug(text) {
   return text.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "")
     .split("-").slice(0, 8).join("-").slice(0, 60).replace(/-+$/, "") || "post";

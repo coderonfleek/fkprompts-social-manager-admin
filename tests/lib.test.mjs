@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { approvable, contentHash, gitBlobSha, postLength, problems, promisesLink, safeName, slug, statusOf, upcomingSlots, zonedTime } from "../lib.js";
+import { approvable, contentHash, createdDay, gitBlobSha, goingOut, postLength, problems, promisesLink, safeName, slug, statusOf, upcomingSlots, weekStart, zonedTime } from "../lib.js";
 
 test("approval hash matches the scheduler's", async () => {
   // tests/test_scheduler.py in the private repository checks the same value.
@@ -78,4 +78,20 @@ test("generated posts go out unless rejected or doubtful", () => {
   assert.equal(see({}, { status: "queued", hash: "old" }), "waiting Updating pulling");
   assert.equal(see({ status: "retired" }, queued), "retired Rejected pulling");
   assert.equal(see({}, { status: "failed", note: "no" }), "attention Needs attention");
+});
+
+test("weeks start on Monday, in the schedule's time zone", () => {
+  assert.equal(weekStart("2026-12-28"), "2026-12-28");
+  assert.equal(weekStart("2027-01-03"), "2026-12-28");
+  assert.equal(createdDay({ created: "2026-12-04" }, "Africa/Lagos"), "2026-12-04");
+  assert.equal(createdDay({ created: "2026-12-27T23:30:00Z" }, "Africa/Lagos"), "2026-12-28");
+  assert.equal(createdDay({}, "Africa/Lagos"), "");
+});
+
+test("going out covers queued and expected posts in the next 7 days, soonest first", () => {
+  const now = new Date("2026-12-29T12:00:00Z");
+  const p = (id, key, due) => ({ post: { id }, status: { key, due } });
+  const posts = [p("late", "scheduled", "2027-01-08T09:00:00Z"), p("b", "waiting"), p("a", "scheduled", "2026-12-30T09:00:00Z"),
+    p("sent", "posted", "2026-12-29T09:00:00Z"), p("no", "retired"), p("unknown", "waiting")];
+  assert.deepEqual(goingOut(posts, { b: "2027-01-02T14:00:00Z", no: "2026-12-31T09:00:00Z" }, now).map((x) => x.post.id), ["a", "b"]);
 });
